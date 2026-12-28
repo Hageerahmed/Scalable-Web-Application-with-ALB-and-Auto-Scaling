@@ -19,11 +19,12 @@
 11. [High Availability and Failure Scenarios](#high-availability-and-failure-scenarios)
 12. [Configuration](#configuration)
 13. [Monitoring and Alerts](#monitoring-and-alerts)
-14. [Design Decisions and Trade-offs](#design-decisions-and-trade-offs)
-15. [Deployment Process](#deployment-process)
-16. [Testing the System](#testing-the-system)
-17. [Troubleshooting](#troubleshooting)
-18. [Cleanup](#cleanup)
+14. [Cost Optimization](#cost-optimization)
+15. [Design Decisions and Trade-offs](#design-decisions-and-trade-offs)
+16. [Deployment Process](#deployment-process)
+17. [Testing the System](#testing-the-system)
+18. [Troubleshooting](#troubleshooting)
+19. [Cleanup](#cleanup)
     
 ---
 
@@ -274,18 +275,29 @@ The `/health` check does not query the database. Otherwise, a short database fai
 
 **Logging:** I also enable ASG launch and terminate notifications, VPC Flow Logs, ALB access logs, WAF logs and CloudTrail.
 
+## Cost Optimization
+
+**Auto Scaling:** the group starts with 2 instances and adds more only when demand rises.
+
+**S3 Gateway Endpoint:** S3 traffic avoids NAT Gateway data processing charges.
+
+**Lab environments:** one NAT Gateway and a Single-AZ database cost less, but give up high availability.
+
+**Steady workloads:** Savings Plans and Reserved Instances can reduce the cost.
 
 ## Design Decisions and Trade-offs
 
-| Decision | Reason |
-|---|---|
-| Route 53 alias points to **CloudFront**, not directly to the ALB | A direct record would bypass the CDN. CloudFront uses the ALB alias `origin.example.com` |
-| WAF on the ALB | Matches the project requirement. Cached responses are not inspected, and `X-Forwarded-For` rate limiting can be spoofed. A CloudFront-scope Web ACL is the stronger production option |
-| Two NAT Gateways | No cross-AZ dependency, at higher cost |
-| Separate DB subnets | The data tier has no internet route |
-| Session Manager instead of a bastion | No inbound ports or SSH keys; access is controlled by IAM |
-| Static files served by EC2 and cached by CloudFront | Meets the requirement simply; S3 origin is a later improvement |
+**Route 53 points to CloudFront, not directly to the ALB:** a direct record would bypass the CDN. CloudFront reaches the ALB through the alias `origin.example.com`.
 
+**WAF is on the ALB:** this matches the project requirement. The trade-off is that cached responses are not inspected, and rate limiting based on `X-Forwarded-For` can be spoofed. A CloudFront-scope Web ACL is the stronger option for production.
+
+**Two NAT Gateways:** neither zone depends on the other, but the cost is higher.
+
+**Separate database subnets:** the data tier has no route to the internet.
+
+**Session Manager instead of a bastion host:** there are no inbound ports or SSH keys, and access is controlled by IAM.
+
+**Static files are served by EC2 and cached by CloudFront:** this meets the requirement in a simple way. An S3 origin is a possible later improvement.
 ## Deployment Process
 
 **Prerequisites:** an AWS account, IAM permissions for the services above, and a domain with a Route 53 public hosted zone.
@@ -309,12 +321,12 @@ The `/health` check does not query the database. Otherwise, a short database fai
 * **Failure Testing:** remove instances and reboot the database with failover to test recovery.
 * **Performance Testing:** measure response times under load and check CloudFront caching.
 * **Security Testing:** verify that the ALB cannot be reached directly, WAF blocks malicious requests and Session Manager works without SSH.
-* 
+  
 ## Troubleshooting
 
-**Targets are unhealthy:** nginx may be stopped, the health check path may be wrong, or port 80 may be blocked. Check the target health reason, the security groups, the NACLs and `systemctl status nginx`.
+**Targets are unhealthy:** the web server may be stopped, the health check path may be wrong, or port 80 may be blocked. Check the target health reason, the security groups, the NACLs and the web server status.
 
-**ALB returns 502:** the application closed the connection or sent an invalid response. Check the nginx logs and the ALB access logs.
+**ALB returns 502:** the application closed the connection or sent an invalid response. Check the application logs and the ALB access logs.
 
 **ALB returns 503:** there are no registered targets. Check the Auto Scaling activity history and that the target group is attached to the group.
 
