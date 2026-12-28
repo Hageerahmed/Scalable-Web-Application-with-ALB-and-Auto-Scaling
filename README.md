@@ -2,7 +2,7 @@
 
 **AWS Solutions Architect – Associate | Project 1 | EC2-based architecture**
 
-> This repository is a **solution design**: architecture diagram, configuration values and a deployment and test plan. It does not contain application code or evidence of a live deployment.
+> This repository is a **solution design**: architecture diagram, configuration values and a deployment and test plan. 
 
 ## Table of Contents
 
@@ -19,15 +19,12 @@
 11. [High Availability and Failure Scenarios](#high-availability-and-failure-scenarios)
 12. [Configuration](#configuration)
 13. [Monitoring and Alerts](#monitoring-and-alerts)
-14. [Cost Optimization](#cost-optimization)
-15. [Design Decisions and Trade-offs](#design-decisions-and-trade-offs)
-16. [Deployment Process](#deployment-process)
-17. [Testing](#testing)
-18. [Troubleshooting](#troubleshooting)
-19. [Cleanup](#cleanup)
-20. [Learning Outcomes](#learning-outcomes)
-21. [Future Enhancements](#future-enhancements)
-
+14. [Design Decisions and Trade-offs](#design-decisions-and-trade-offs)
+15. [Deployment Process](#deployment-process)
+16. [Testing the System](#testing-the-system)
+17. [Troubleshooting](#troubleshooting)
+18. [Cleanup](#cleanup)
+    
 ---
 
 ## Project Statement
@@ -36,34 +33,33 @@
 
 ## Project Overview
 
-High availability: the load balancer, EC2 instances, NAT Gateways and database are spread across two Availability Zones.
+**High availability** : the load balancer, EC2 instances, NAT Gateways and database are spread across two Availability Zones.
 
-Scalability: the Auto Scaling group runs from 2 to 6 instances depending on the load.
+**Scalability** : the Auto Scaling group runs from 2 to 6 instances depending on the load.
 
-Performance: CloudFront caches static files close to users.
+**Performance** : CloudFront caches static files close to users.
 
-Security: the EC2 instances and database are in private subnets, with WAF, TLS encryption and least-privilege IAM permissions.
+**Security** : the EC2 instances and database are in private subnets, with WAF, TLS encryption and least-privilege IAM permissions.
 
-Secure access: I use Session Manager to reach the instances, so there is no open SSH port and no bastion host.
+**Secure access** : I use Session Manager to reach the instances, so there is no open SSH port and no bastion host.
 
-Monitoring: a CloudWatch dashboard and alarms send email notifications through SNS.
+**Monitoring** : a CloudWatch dashboard and alarms send email notifications through SNS.
 
 ## Solution Overview
 
-A classic **three-tier architecture** behind a global edge layer:
+A classic three-tier architecture behind a global edge layer.
 
-| Tier | Components | Subnet type |
-|---|---|---|
-| Edge | Route 53, CloudFront, ACM | AWS global edge |
-| Web / entry | ALB with WAF, NAT Gateways | Public |
-| Application | EC2 instances in an Auto Scaling group | Private |
-| Data | RDS for MySQL, Multi-AZ | Private, no internet route |
+**Edge:** Route 53, CloudFront and ACM, running on the AWS global edge network.
+
+**Web / entry:** the Application Load Balancer with WAF, and the NAT Gateways, in public subnets.
+
+**Application:** EC2 instances in an Auto Scaling group, in private subnets.
+
+**Data:** RDS for MySQL with Multi-AZ, in private subnets with no internet route.
 
 ## Architecture Diagram
 
 ![Solution architecture](architecture.drawio.svg)
-
-The SVG can be opened and edited in [draw.io](https://app.diagrams.net). Route tables, NACLs and the launch template are described below rather than drawn, to keep the diagram readable.
 
 ## How It Works
 
@@ -77,199 +73,207 @@ Responses follow the same path back. Instances reach the internet only **outboun
 
 ## Key AWS Services
 
-| Service | Role in this solution |
-|---|---|
-| Amazon VPC | Isolated network with subnets, route tables, Security Groups and NACLs |
-| Amazon EC2 | Runs the web application |
-| EC2 Auto Scaling | Keeps capacity healthy and matched to demand |
-| Application Load Balancer | Layer 7 routing and health checks |
-| AWS WAF | Filters common web attacks |
-| Amazon CloudFront | CDN for static assets |
-| Amazon RDS | Managed MySQL with automated failover |
-| Amazon Route 53 | DNS alias records and health check |
-| AWS Certificate Manager | TLS certificates |
-| AWS Secrets Manager | Stores and rotates the database password |
-| AWS Systems Manager | Shell access through Session Manager |
-| Amazon CloudWatch and SNS | Metrics, dashboard, alarms and email |
-| Amazon S3 | Log storage; also hosts Amazon Linux package repositories |
-| AWS IAM | Instance role |
+**Amazon VPC:** provides the isolated network for the application.
+
+**Amazon EC2:** runs the web application.
+
+**EC2 Auto Scaling:** matches the number of instances to demand and replaces unhealthy ones.
+
+**Application Load Balancer:** routes HTTP requests at layer 7.
+
+**AWS WAF:** filters common web attacks.
+
+**Amazon CloudFront:** delivers content from locations close to users.
+
+**Amazon RDS:** runs the MySQL database as a managed service.
+
+**Amazon Route 53:** handles DNS and health checks.
+
+**AWS Certificate Manager:** provides the TLS certificates.
+
+**AWS Secrets Manager:** stores and rotates the database password.
+
+**AWS Systems Manager:** gives shell access through Session Manager.
+
+**Amazon CloudWatch and SNS:** collect metrics, raise alarms and send email notifications.
+
+**Amazon S3:** stores logs and hosts the Amazon Linux package repositories.
+
+**AWS IAM:** gives the instances permissions through a role.
 
 ## Architecture Components
 
-- **CloudFront:** the only intended public entry point. Static paths are cached; dynamic paths are not.
-- **ALB:** internet-facing, in both public subnets.
-- **Target group:** HTTP port 80, health check on `/health`.
-- **Launch template:** defines AMI, instance type, instance profile, security group, user data and IMDSv2.
-- **Auto Scaling group:** places instances in both private application subnets.
-- **RDS:** one primary and one standby. The standby **does not serve reads or writes** until failover.
-- **S3 Gateway Endpoint:** keeps S3 traffic off the NAT Gateways.
+**CloudFront distribution:** the only intended public entry point. It caches static paths and passes dynamic requests to the load balancer.
+
+**Load balancer:** internet-facing and placed in both public subnets.
+
+**Target group:** sends traffic to the instances on HTTP port 80 and checks `/health`.
+
+**Launch template:** defines the AMI, instance type, instance role, security group, user data and IMDSv2.
+
+**Auto Scaling group:** spreads the instances across both private application subnets.
+
+**Database:** one primary and one standby in different zones. The standby serves no reads or writes until failover.
+
+**S3 Gateway Endpoint:** keeps S3 traffic off the NAT Gateways.
 
 ## Network Setup
 
-**VPC:** `10.0.0.0/16`, DNS resolution and DNS hostnames enabled.
+**VPC:** `10.0.0.0/16`, with DNS resolution and DNS hostnames enabled.
 
-| Subnet | AZ A | AZ B | Default route |
-|---|---|---|---|
-| Public | 10.0.1.0/24 | 10.0.2.0/24 | Internet Gateway |
-| Private application | 10.0.11.0/24 | 10.0.12.0/24 | NAT Gateway in the same AZ |
-| Private database | 10.0.21.0/24 | 10.0.22.0/24 | None (local only) |
+### Subnets
 
-**Route tables**
+**Public subnets:** `10.0.1.0/24` in AZ A and `10.0.2.0/24` in AZ B. Their default route goes to the Internet Gateway.
 
-| Route table | Routes |
-|---|---|
-| public-rt (both public subnets) | local; `0.0.0.0/0` → IGW |
-| app-rt-a | local; `0.0.0.0/0` → NAT A; S3 prefix list → Gateway Endpoint |
-| app-rt-b | local; `0.0.0.0/0` → NAT B; S3 prefix list → Gateway Endpoint |
-| db-rt (both DB subnets) | local only |
+**Private application subnets:** `10.0.11.0/24` in AZ A and `10.0.12.0/24` in AZ B. Their default route goes to the NAT Gateway in the same AZ.
+
+**Private database subnets:** `10.0.21.0/24` in AZ A and `10.0.22.0/24` in AZ B. They have the local route only.
+
+### Route Tables
+
+**public-rt (both public subnets):** local, and `0.0.0.0/0` to the Internet Gateway.
+
+**app-rt-a:** local, `0.0.0.0/0` to NAT A, and the S3 prefix list to the Gateway Endpoint.
+
+**app-rt-b:** local, `0.0.0.0/0` to NAT B, and the S3 prefix list to the Gateway Endpoint.
+
+**db-rt (both database subnets):** local only.
 
 ## Security Features
 
 ### Security Groups (stateful)
 
-| Group | Inbound | Outbound |
-|---|---|---|
-| alb-sg | 443 from the CloudFront origin-facing managed prefix list | 80 to app-sg |
-| app-sg | 80 from alb-sg | 3306 to db-sg; 80 and 443 to `0.0.0.0/0` |
-| db-sg | 3306 from app-sg | No rules needed |
+**alb-sg:** allows inbound 443 from the CloudFront origin-facing managed prefix list, and outbound 80 to app-sg.
+
+**app-sg:** allows inbound 80 from alb-sg. Outbound, it allows 3306 to db-sg, and 80 and 443 to `0.0.0.0/0`.
+
+**db-sg:** allows inbound 3306 from app-sg. It needs no outbound rules.
 
 ### Network ACLs (stateless, so return ports are explicit)
 
-| NACL | Inbound allow | Outbound allow |
-|---|---|---|
-| Public | 443 from `0.0.0.0/0`; 80 from the VPC; 1024–65535 from `0.0.0.0/0` | 80 and 443 to `0.0.0.0/0`; 1024–65535 to `0.0.0.0/0` |
-| Application | 80 from public subnets; 1024–65535 from `0.0.0.0/0` | 80 and 443 to `0.0.0.0/0`; 3306 to DB subnets; 1024–65535 to public subnets |
-| Database | 3306 from application subnets | 1024–65535 to application subnets |
+**Public NACL:** inbound, it allows 443 from `0.0.0.0/0`, 80 from the VPC and 1024-65535 from `0.0.0.0/0`. Outbound, it allows 80, 443 and 1024-65535 to `0.0.0.0/0`.
+
+**Application NACL:** inbound, it allows 80 from the public subnets and 1024-65535 from `0.0.0.0/0`. Outbound, it allows 80 and 443 to `0.0.0.0/0`, 3306 to the database subnets and 1024-65535 to the public subnets.
+
+**Database NACL:** inbound, it allows 3306 from the application subnets. Outbound, it allows 1024-65535 to the application subnets.
 
 ### WAF Web ACL (regional, on the ALB)
 
-| Rule | Purpose |
-|---|---|
-| AWSManagedRulesCommonRuleSet | Common attacks, including cross-site scripting |
-| AWSManagedRulesKnownBadInputsRuleSet | Known exploit patterns |
-| AWSManagedRulesSQLiRuleSet | SQL injection |
-| Rate-based rule on `X-Forwarded-For` | Limits request floods per client, for example 2,000 per 5 minutes |
+**AWSManagedRulesCommonRuleSet:** blocks common attacks, including cross-site scripting.
 
-WAF helps with **part** of the OWASP Top 10. Risks such as broken access control and insecure design must be handled in the application.
+**AWSManagedRulesKnownBadInputsRuleSet:** blocks known exploit patterns.
 
-### Other controls
+**AWSManagedRulesSQLiRuleSet:** blocks SQL injection.
 
-- **Origin protection:** prefix list plus the `X-Origin-Verify` header. The listener's default action returns 403.
-- **Encryption in transit:** HTTPS from user to CloudFront and from CloudFront to ALB; TLS from EC2 to RDS. ALB to EC2 is HTTP inside the VPC.
-- **Encryption at rest:** EBS, RDS and S3.
-- **IAM role:** `AmazonSSMManagedInstanceCore`, `CloudWatchAgentServerPolicy`, and `secretsmanager:GetSecretValue` on the database secret only.
-- **Instance hardening:** IMDSv2 required, no public IP, no key pair, no port 22.
+**Rate-based rule on `X-Forwarded-For`:** limits request floods per client, for example 2,000 requests per 5 minutes.
+
+WAF helps with only part of the OWASP Top 10. Risks such as broken access control and insecure design must be handled in the application.
+
+### Other Controls
+
+**Origin protection:** the ALB accepts traffic from the CloudFront prefix list and checks the `X-Origin-Verify` header. The listener's default action returns 403.
+
+**Encryption in transit:** HTTPS from the user to CloudFront and from CloudFront to the ALB, and TLS from EC2 to RDS. Traffic from the ALB to EC2 is HTTP inside the VPC.
+
+**Encryption at rest:** EBS, RDS and S3 are encrypted.
+
+**IAM role:** the instances have `AmazonSSMManagedInstanceCore`, `CloudWatchAgentServerPolicy` and `secretsmanager:GetSecretValue` on the database secret only.
+
+**Instance hardening:** IMDSv2 is required, with no public IP, no key pair and no port 22.
 
 ## Scaling Behavior
 
-| Setting | Value |
-|---|---|
-| Minimum / desired / maximum | 2 / 2 / 6 |
-| Health check type | EC2 and ELB |
-| Health check grace period | 300 seconds |
-| Default instance warmup | 180 seconds (tune after measuring boot time) |
-| Detailed monitoring | Enabled (1-minute metrics) |
+**Group size:** minimum 2, desired 2 and maximum 6 instances.
 
-**Target tracking policies** (scale out and in)
+**Health checks:** the group uses both EC2 and ELB health checks, with a 300 second grace period.
 
-- Average CPU utilization: target **50%**.
-- `ALBRequestCountPerTarget`: target **1,000** requests per target per minute (tune with load testing).
+**Instance warmup:** 180 seconds by default. This should be tuned after measuring the boot time.
 
-**Step scaling policy** (extra scale-out for sharp spikes), alarm on average CPU ≥ 75%:
+**Detailed monitoring:** enabled, so metrics arrive every minute.
 
-| CPU | Action |
-|---|---|
-| 75% to below 85% | Add 1 instance |
-| 85% and above | Add 2 instances |
+### Target Tracking Policies (scale out and in)
 
-When policies ask for different capacities, Auto Scaling uses the one that gives the largest capacity. Scale-in is left to target tracking. The ALB deregistration delay (60 seconds) lets in-flight requests finish.
+**CPU:** keep average CPU utilization around 50%.
+
+**Requests:** keep `ALBRequestCountPerTarget` around 1,000 requests per target per minute. This should be tuned with load testing.
+
+### Step Scaling Policy (extra scale-out for sharp spikes)
+
+This policy is triggered by an alarm when average CPU reaches 75% or more.
+
+**CPU from 75% to below 85%:** add 1 instance.
+
+**CPU at 85% or above:** add 2 instances.
+
+When policies ask for different capacities, Auto Scaling uses the one that gives the largest capacity. Scale-in is left to target tracking. The ALB deregistration delay of 60 seconds lets in-flight requests finish.
 
 ## High Availability and Failure Scenarios
 
-| Failure | Expected response |
-|---|---|
-| One instance fails | ALB stops routing to it; ASG replaces it |
-| One AZ fails | The other AZ serves traffic; ASG launches replacements there |
-| RDS primary fails | Automatic failover to the standby, typically 60–120 seconds, same endpoint |
-| NAT Gateway AZ fails | The other AZ keeps its own outbound path |
+**One instance fails:** the ALB stops sending requests to it, and the Auto Scaling group replaces it.
 
-With only two instances, losing an AZ temporarily halves capacity. Use a minimum of 4 if full capacity must survive an AZ failure.
+**One Availability Zone fails:** the other zone keeps serving traffic, and the Auto Scaling group launches replacement instances there.
 
-`/health` deliberately **does not query the database**. Otherwise a short database failover would mark every instance unhealthy and trigger mass replacement.
+**RDS primary fails:** RDS automatically fails over to the standby, typically in 60-120 seconds, and the endpoint stays the same.
+
+**The zone of one NAT Gateway fails:** the other zone still has its own outbound path through its NAT Gateway.
+
+With only two instances, losing a zone halves the capacity for a while. A minimum of 4 is needed if full capacity must survive a zone failure.
+
+The `/health` check does not query the database. Otherwise, a short database failover would mark every instance unhealthy and cause all of them to be replaced.
 
 ## Configuration
 
-| Resource | Setting |
-|---|---|
-| AMI / type | Amazon Linux 2023, `t3.micro` |
-| Root volume | 8 GB gp3, encrypted |
-| ALB listener | HTTPS 443, ACM certificate for `*.example.com` |
-| Listener rule, priority 10 | If `X-Origin-Verify` matches → forward to `app-tg` |
-| Listener default | Fixed response 403 |
-| Health check | `/health`, interval 30 s, timeout 5 s, healthy 3, unhealthy 2, code 200 |
-| CloudFront `/static/*` | `CachingOptimized`, compression on |
-| CloudFront default (`*`) | `CachingDisabled` + `AllViewer` origin request policy, all HTTP methods |
-| CloudFront viewer | Redirect HTTP to HTTPS; certificate in **us-east-1** |
-| RDS | MySQL 8.4, `db.t4g.micro`, Multi-AZ DB **instance**, 20 GB gp3, private, 7-day backups, deletion protection |
-| DB password | Managed by RDS in Secrets Manager; the app re-reads it after rotation |
-| Route 53 | `www` alias → CloudFront; `origin` alias → ALB (evaluate target health) |
-| Route 53 health check | HTTPS `www.example.com/health` |
+**AMI and instance type:** Amazon Linux 2023 on `t3.micro`.
 
-<details>
-<summary>Sample user data for testing the infrastructure</summary>
+**Root volume:** 8 GB gp3, encrypted.
 
-```bash
-#!/bin/bash
-dnf install -y nginx amazon-cloudwatch-agent
-mkdir -p /usr/share/nginx/html/static
-echo "OK" > /usr/share/nginx/html/health
-echo "Served by $(hostname)" > /usr/share/nginx/html/index.html
-echo "static asset" > /usr/share/nginx/html/static/test.txt
-systemctl enable --now nginx
-```
+**ALB listener:** HTTPS on port 443, with an ACM certificate for `*.example.com`.
 
-This serves test pages only; it does not connect to the database. The CloudWatch agent still needs a configuration file to publish memory and disk metrics.
-</details>
+**Listener rule (priority 10):** if the `X-Origin-Verify` header matches, forward the request to `app-tg`.
+
+**Listener default action:** return a fixed 403 response.
+
+**Health check:** path `/health` every 30 seconds with a 5 second timeout. 3 successes mean healthy, 2 failures mean unhealthy, and the expected code is 200.
+
+**CloudFront `/static/*`:** uses the `CachingOptimized` policy with compression on.
+
+**CloudFront default (`*`):** uses `CachingDisabled` and the `AllViewer` origin request policy, with all HTTP methods allowed.
+
+**CloudFront viewer:** redirects HTTP to HTTPS, with the certificate in us-east-1.
+
+**Database:** MySQL 8.4 on `db.t4g.micro`, Multi-AZ DB instance, 20 GB gp3, no public access, backups kept for 7 days and deletion protection on.
+
+**Database password:** RDS manages it in Secrets Manager. The application reads it again after rotation.
+
+**Route 53 records:** `www` is an alias to CloudFront, and `origin` is an alias to the ALB with target health evaluation.
+
+**Route 53 health check:** HTTPS request to `www.example.com/health`.
+
 
 ## Monitoring and Alerts
 
-**Dashboard:** request count, response time, 4xx/5xx, healthy hosts, ASG capacity, CPU, memory, RDS connections and storage, CloudFront cache hit rate.
+**Dashboard:** request count, response time, 4xx/5xx errors, healthy hosts, ASG capacity, CPU, memory, RDS connections and storage, and CloudFront cache hit rate.
 
-| Alarm | Condition | Region |
-|---|---|---|
-| Unhealthy targets | `UnHealthyHostCount` ≥ 1 for 3 minutes | eu-central-1 |
-| Application errors | `HTTPCode_Target_5XX_Count` > 10 in 5 minutes | eu-central-1 |
-| Slow responses | `TargetResponseTime` p95 > 1 s for 5 minutes | eu-central-1 |
-| Capacity limit | `GroupInServiceInstances` ≥ 6 (enable group metrics) | eu-central-1 |
-| Database CPU | > 80% for 10 minutes | eu-central-1 |
-| Database storage | `FreeStorageSpace` < 2 GB | eu-central-1 |
-| Site down | Route 53 `HealthCheckStatus` < 1 | us-east-1 |
-| Edge errors | CloudFront `5xxErrorRate` > 5% | us-east-1 |
+**Unhealthy targets (eu-central-1):** `UnHealthyHostCount` is 1 or more for 3 minutes.
 
-Alarms notify an **SNS topic in the same Region**, so two topics are needed, each with a confirmed email subscription. Also enable ASG launch and terminate notifications, VPC Flow Logs, ALB access logs, WAF logs and CloudTrail.
+**Application errors (eu-central-1):** `HTTPCode_Target_5XX_Count` is more than 10 in 5 minutes.
 
-## Cost Optimization
+**Slow responses (eu-central-1):** p95 `TargetResponseTime` is above 1 second for 5 minutes.
 
-Rough monthly estimate for 24/7 operation in Frankfurt, before traffic charges. **Verify with the [AWS Pricing Calculator](https://calculator.aws).**
+**Capacity limit (eu-central-1):** `GroupInServiceInstances` reaches 6. Group metrics must be enabled.
 
-| Item | Approx. USD/month |
-|---|---|
-| 2 × NAT Gateway | 75 |
-| RDS Multi-AZ (db.t4g.micro + storage) | 35 |
-| ALB (base + light usage) | 25 |
-| 2 × t3.micro + EBS | 20 |
-| Public IPv4 addresses (about 4) | 15 |
-| WAF, secret, alarms, health check, logs | 15 |
-| **Total** | **about 185** |
+**Database CPU (eu-central-1):** CPU is above 80% for 10 minutes.
 
-Ways to reduce it:
+**Database storage (eu-central-1):** `FreeStorageSpace` is below 2 GB.
 
-- **Lab only:** one NAT Gateway and Single-AZ RDS (this gives up high availability).
-- Compute Savings Plans and RDS Reserved Instances for steady workloads.
-- Scheduled scaling for predictable off-hours.
-- Evaluate Graviton (`t4g`) instances if the application supports ARM.
-- S3 lifecycle rules and CloudWatch log retention limits.
-- AWS Budgets alerts and resource tags.
+**Site down (us-east-1):** the Route 53 `HealthCheckStatus` is below 1.
+
+**Edge errors (us-east-1):** the CloudFront `5xxErrorRate` is above 5%.
+
+**Notifications:** each alarm sends to an SNS topic in the same region, so two topics are needed, each with a confirmed email subscription.
+
+**Logging:** I also enable ASG launch and terminate notifications, VPC Flow Logs, ALB access logs, WAF logs and CloudTrail.
+
 
 ## Design Decisions and Trade-offs
 
@@ -298,59 +302,39 @@ Ways to reduce it:
 10. Create the Route 53 records and health check.
 11. Create SNS topics, alarms, dashboard and logging.
 
-**No domain?** For a lab, use the CloudFront default domain with an HTTP listener on port 80 (allow port 80 in alb-sg and the public NACL instead of 443). This removes encryption between CloudFront and the ALB, so do not use it in production.
 
-## Testing
+## Testing the System
 
-These are the planned tests and expected results.
-
-| Test | How | Expected result |
-|---|---|---|
-| End to end | Open `https://www.example.com` | Page loads; refreshes show different instances |
-| Caching | Request `/static/test.txt` twice | `X-Cache: Hit from cloudfront` on the second |
-| Origin protection | Call the ALB directly from the internet | Connection times out |
-| WAF | Send a test string such as `?q=<script>alert(1)</script>` | 403 |
-| Private access | Start a Session Manager session | Shell opens without SSH |
-| Database path | From an instance, connect to the RDS endpoint over TLS | Connection succeeds |
-| Scale out | Run `stress-ng` on instances, or load test | Desired capacity increases |
-| Scale in | Stop the load | Capacity returns to 2 (this takes several minutes or more) |
-| Self-healing | Terminate one instance | A replacement becomes healthy |
-| DB failover | Reboot RDS **with failover** | Brief interruption, then recovery |
-| Alerts | Stop nginx on one instance | Unhealthy alarm email, then replacement. If replacement is faster than 3 minutes, check the ASG notification instead |
-
+* **Load Testing:** simulate high traffic to test that the Auto Scaling group scales out and back in.
+* **Failure Testing:** remove instances and reboot the database with failover to test recovery.
+* **Performance Testing:** measure response times under load and check CloudFront caching.
+* **Security Testing:** verify that the ALB cannot be reached directly, WAF blocks malicious requests and Session Manager works without SSH.
+* 
 ## Troubleshooting
 
-| Symptom | Likely causes | Check |
-|---|---|---|
-| Targets unhealthy | nginx stopped, wrong path, SG or NACL blocks port 80 | Target health reason, `systemctl status nginx` |
-| ALB 502 | Application closed or sent an invalid response | nginx logs, ALB access logs |
-| ALB 503 | No registered targets | ASG activity history, target group attachment |
-| ALB 504 | Application too slow, often waiting on the database | app-sg → db-sg rules, slow queries |
-| CloudFront 502 | Certificate does not match the origin, or TLS failure | Certificate names, origin protocol |
-| CloudFront 504 | ALB unreachable | Prefix list in alb-sg, public NACL |
-| 403 on all requests | Header value mismatch or WAF block | Listener rule, WAF sampled requests |
-| Instance missing in Session Manager | No role, no outbound 443, agent stopped | Instance profile, NAT route |
-| Instances keep being replaced | Grace period too short or user data failing | `/var/log/cloud-init-output.log` |
-| No scaling | Maximum reached or alarm lacks data | Policies, detailed monitoring |
-| No alert emails | Subscription not confirmed | SNS subscription status |
+**Targets are unhealthy:** nginx may be stopped, the health check path may be wrong, or port 80 may be blocked. Check the target health reason, the security groups, the NACLs and `systemctl status nginx`.
+
+**ALB returns 502:** the application closed the connection or sent an invalid response. Check the nginx logs and the ALB access logs.
+
+**ALB returns 503:** there are no registered targets. Check the Auto Scaling activity history and that the target group is attached to the group.
+
+**ALB returns 504:** the application is responding too slowly, often because it is waiting for the database. Check the rules between app-sg and db-sg, and look for slow queries.
+
+**CloudFront returns 502:** the certificate does not match the origin, or the TLS connection failed. Check the certificate names and the origin protocol.
+
+**CloudFront returns 504:** CloudFront cannot reach the ALB. Check the prefix list rule in alb-sg and the public NACL.
+
+**Every request returns 403:** the secret header does not match, or WAF is blocking the request. Check the listener rule and the WAF sampled requests.
+
+**An instance is missing from Session Manager:** it may have no IAM role, no outbound access on port 443, or a stopped agent. Check the instance profile and the NAT route.
+
+**Instances keep being replaced:** the grace period is too short or the user data is failing. Check `/var/log/cloud-init-output.log`.
+
+**The group does not scale:** it may have reached the maximum, or the alarm has no data. Check the scaling policies and detailed monitoring.
+
+**No alert emails:** the subscription was not confirmed. Check its status in SNS.
 
 ## Cleanup
 
 To stop charges, delete in this order: Route 53 records and health check → disable and delete CloudFront → ASG and launch template → WAF association and Web ACL → ALB and target group → RDS (turn off deletion protection; decide on a final snapshot) → NAT Gateways → release Elastic IPs → endpoint and VPC → alarms, SNS, secrets, logs, S3 bucket and certificates.
 
-## Learning Outcomes
-
-- Design VPCs with correct subnet, route table and NAT Gateway configurations.
-- Build highly available architectures across multiple Availability Zones.
-- Configure ALB listener rules and target group health checks.
-- Implement Auto Scaling with target tracking and step scaling policies.
-- Secure applications with WAF, Security Groups and private subnets.
-- Use Session Manager as a bastion-free access method.
-
-## Future Enhancements
-
-- S3 origin with Origin Access Control for static assets.
-- CloudFront VPC origins with an internal ALB.
-- Infrastructure as Code with CloudFormation or Terraform.
-- CI/CD with ASG instance refresh.
-- ElastiCache for sessions and query caching, and RDS Proxy for connection pooling.
