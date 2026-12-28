@@ -36,14 +36,17 @@
 
 ## Project Overview
 
-| Requirement | How the design meets it |
-|---|---|
-| High availability | ALB, EC2, NAT Gateway and RDS span two Availability Zones |
-| Scalability | Auto Scaling group from 2 to 6 instances |
-| Performance | CloudFront caches static assets close to users |
-| Security | Private compute and database, WAF, TLS, least-privilege IAM |
-| Secure operations | Session Manager, with no SSH port and no bastion host |
-| Observability | CloudWatch dashboard and alarms with SNS email notifications |
+High availability: the load balancer, EC2 instances, NAT Gateways and database are spread across two Availability Zones.
+
+Scalability: the Auto Scaling group runs from 2 to 6 instances depending on the load.
+
+Performance: CloudFront caches static files close to users.
+
+Security: the EC2 instances and database are in private subnets, with WAF, TLS encryption and least-privilege IAM permissions.
+
+Secure access: I use Session Manager to reach the instances, so there is no open SSH port and no bastion host.
+
+Monitoring: a CloudWatch dashboard and alarms send email notifications through SNS.
 
 ## Solution Overview
 
